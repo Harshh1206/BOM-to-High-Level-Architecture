@@ -1,0 +1,71 @@
+# Python cache
+
+**pycache**/
+*.py[cod]
+*$py.class
+
+# Virtual environment
+
+venv/
+env/
+.venv/
+
+# Distribution / packaging
+
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Logs
+
+*.log
+
+# Environment variables
+
+.env
+.env.*
+
+# VS Code
+
+.vscode/
+
+# PyCharm
+
+.idea/
+
+# Jupyter Notebook checkpoints
+
+.ipynb_checkpoints/
+
+# OS files
+
+.DS_Store
+Thumbs.db
+
+# Temporary files
+
+*.tmp
+*.temp
+
+# Byte-compiled / optimized files
+
+*.pyo
+*.pyd
+
+# Python testing
+
+.coverage
+.pytest_cache/
+
+# MyPy
+
+.mypy_cache/
+
+# Ruff / lint caches
+
+.ruff_cache/
+
+# Local configuration
+
+local_settings.py
