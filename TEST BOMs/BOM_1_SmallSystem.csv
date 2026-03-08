@@ -1,0 +1,19 @@
+SR No,Area,Description,Qty,Part Number
+PDC ROOM,,,,
+1,PDC ROOM,DeltaV PK Controller,1,CNTR-DPN-001
+2,PDC ROOM,CHARM Baseplate Assembly,8,CHARM-DPN-017-01
+3,PDC ROOM,CHARM Baseplate Terminator,1,CHARM-DPN-019-01
+4,PDC ROOM,Analog Input CHARM (4-20mA HART),6,CHARM-DPN-011-01
+5,PDC ROOM,Discrete Input CHARM (24VDC Dry Contact),4,CHARM-DPN-014-01
+6,PDC ROOM,Discrete Output CHARM (24VDC),2,CHARM-DPN-018-01
+7,PDC ROOM,DeltaV Rack Workstation,1,WS-DPN-001
+8,PDC ROOM,DeltaV Smart Switch (19-inch Modular),1,SWT-DPN-001
+9,PDC ROOM,APC UPS 1500VA,1,UPS-DPN-001
+10,PDC ROOM,19 inch Sliding Pullout Screen,1,SCR-DPN-001
+11,PDC ROOM,Fiber Optic Patch Panel (FOPP),1,FOPP-DPN-001
+12,PDC ROOM,DeltaV Operate Software License,1,SW-DPN-001
+13,PDC ROOM,DeltaV Engineering Software License,1,SW-DPN-002
+OPERATOR ROOM,,,,
+14,OPERATOR ROOM,DeltaV Full-sized Tower Workstation,1,WS-DPN-036-01
+15,OPERATOR ROOM,24-inch LED Monitor,2,MON-DPN-037-01
+16,OPERATOR ROOM,Laser Printer,1,PRT-DPN-001

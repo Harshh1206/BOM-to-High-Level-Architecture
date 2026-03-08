@@ -13,6 +13,372 @@ from classifier import classify_dataframe, load_rules, save_user_correction
 from grouper    import group_bom
 from generator  import generate_pptx
 
+# ── LAYOUT EDITOR CONSTANTS ───────────────────────────────────────────────────
+_CLASS_COLORS = {
+    'CONTROLLER': '#1A3A6B', 'CIOC': '#2E5FA3',
+    'CHARM_BASE': '#8B4513', 'CHARM_AI': '#C96A00',
+    'CHARM_AO':  '#B85C00', 'CHARM_DI': '#A85000',
+    'CHARM_DO':  '#963D00', 'POWER':    '#CC3300',
+    'UPS':       '#B8860B', 'WORKSTATION': '#2B5EA7',
+    'SWITCH':    '#2D6A2D', 'SCREEN':   '#555566',
+    'FOPP':      '#7B3F9E', 'MEDIA_CONV': '#00A0B0',
+    'SOFTWARE':  '#4A8C3F', 'MONITOR':  '#4488AA',
+    'PRINTER':   '#888888', 'OPERATOR_WS': '#1E4F9E',
+    'FIREWALL':  '#C03030', 'UNKNOWN':  '#404560',
+}
+_ROOM_OPTS = ['PDC ROOM', 'OPERATOR ROOM']
+_CAB_OPTS  = ['Server Cabinet', 'IO Cabinet', 'FOPP Panel', 'Operator Desk', 'Misc Cabinet']
+
+# ── DRAG-DROP COMPONENT (declared once, served as local static HTML) ──────────
+import pathlib, json as _json
+import streamlit.components.v1 as _stc
+
+_COMP_DIR = pathlib.Path(tempfile.gettempdir()) / 'dv_drag_v3'
+_COMP_DIR.mkdir(exist_ok=True)
+
+(_COMP_DIR / 'index.html').write_text(r"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{
+  background:#0B0E14;
+  font-family:'JetBrains Mono','Courier New',monospace;
+  color:#E8EAF0;
+  padding:14px;
+  overflow-x:auto;
+}
+#board{display:flex;gap:10px;align-items:flex-start;min-width:600px;}
+.room{
+  border-radius:10px;padding:10px 10px 14px 10px;
+  min-height:120px;flex:1;
+}
+.room-pdc{
+  border:1.5px dashed rgba(255,160,30,0.35);
+  background:rgba(255,160,30,0.022);
+  flex:3;
+}
+.room-op{
+  border:1.5px dashed rgba(74,222,128,0.3);
+  background:rgba(74,222,128,0.015);
+  flex:2;
+}
+.room-label{
+  font-size:9px;letter-spacing:.22em;text-transform:uppercase;
+  margin-bottom:8px;padding-bottom:7px;
+  border-bottom:1px solid rgba(255,255,255,0.05);
+}
+.room-pdc .room-label{color:#FFA01E;}
+.room-op  .room-label{color:#4ADE80;}
+.cabs-row{display:flex;gap:8px;flex-wrap:wrap;}
+.cab{
+  background:rgba(255,255,255,0.03);
+  border:1px solid rgba(255,255,255,0.07);
+  border-radius:7px;padding:7px 7px 10px 7px;
+  min-width:100px;flex:1;min-height:60px;
+  transition:border-color .15s,background .15s;
+}
+.cab.drag-over{
+  border-color:rgba(255,160,30,.7)!important;
+  background:rgba(255,160,30,.07)!important;
+  box-shadow:0 0 18px rgba(255,160,30,.18);
+}
+.cab-label{
+  font-size:8px;letter-spacing:.12em;text-transform:uppercase;
+  color:#404560;margin-bottom:5px;
+}
+.chip{
+  border-radius:3px;padding:3px 6px;margin-bottom:3px;
+  font-size:9px;color:#fff;
+  display:flex;justify-content:space-between;align-items:center;
+  cursor:grab;user-select:none;
+  transition:opacity .15s,transform .1s,box-shadow .15s;
+  white-space:nowrap;overflow:hidden;
+}
+.chip:hover{filter:brightness(1.18);box-shadow:0 2px 8px rgba(0,0,0,.45);}
+.chip:active{cursor:grabbing;opacity:.85;transform:scale(.97);}
+.chip.dragging{opacity:.4;transform:scale(.95);}
+.chip-qty{
+  opacity:.55;font-size:8px;margin-left:4px;
+  flex-shrink:0;background:rgba(0,0,0,.25);
+  padding:0 3px;border-radius:2px;
+}
+.chip-drag-icon{
+  opacity:.35;margin-right:4px;font-size:8px;flex-shrink:0;
+}
+.chip-name{overflow:hidden;text-overflow:ellipsis;}
+.empty-cab{
+  font-size:8px;color:#252840;text-align:center;
+  padding:6px 0;font-style:italic;
+}
+/* Drop ghost line */
+.drop-indicator{
+  height:2px;background:rgba(255,160,30,.6);
+  border-radius:1px;margin-bottom:2px;
+  display:none;
+}
+.drop-indicator.active{display:block;}
+/* Reset btn */
+#reset-btn{
+  margin-top:10px;
+  background:rgba(255,255,255,.04);
+  border:1px solid rgba(255,255,255,.1);
+  color:#7A8099;border-radius:6px;
+  padding:5px 14px;font-size:9px;
+  letter-spacing:.1em;text-transform:uppercase;
+  cursor:pointer;font-family:inherit;
+  transition:all .2s;
+}
+#reset-btn:hover{border-color:rgba(255,160,30,.4);color:#FFA01E;}
+#info{
+  font-size:9px;color:#404560;margin-bottom:10px;
+  letter-spacing:.06em;
+}
+</style>
+</head>
+<body>
+<div id="info">⬡ &nbsp;Drag any component chip into a different cabinet or room</div>
+<div id="board"></div>
+<div style="display:flex;gap:8px;align-items:center;margin-top:8px;">
+  <button id="reset-btn">↺ Reset to Auto-Layout</button>
+  <span id="status" style="font-size:9px;color:#404560;"></span>
+</div>
+
+<script>
+// ── Streamlit component protocol ─────────────────────────────────────────────
+let _args = null;
+let _layout = {};  // {itemId: {room, cabinet}}
+
+window.addEventListener("message", function(e) {
+  if (!e.data || typeof e.data !== "object") return;
+  if (e.data.type === "streamlit:render") {
+    _args = e.data.args || {};
+    if (!_args.items) return;
+    // First render only — init layout from args
+    if (Object.keys(_layout).length === 0) {
+      _args.items.forEach(function(it) {
+        _layout[it.id] = {room: it.room, cabinet: it.cabinet};
+      });
+    }
+    render();
+    // Set frame height after render
+    setTimeout(setHeight, 80);
+  }
+});
+
+function sendToStreamlit(val) {
+  window.parent.postMessage({
+    isStreamlitMessage: true,
+    type: "streamlit:setComponentValue",
+    value: val
+  }, "*");
+}
+
+function setHeight() {
+  var h = document.body.scrollHeight + 28;
+  window.parent.postMessage({
+    isStreamlitMessage: true,
+    type: "streamlit:setFrameHeight",
+    height: h
+  }, "*");
+}
+
+// Signal ready
+window.parent.postMessage({
+  isStreamlitMessage: true,
+  type: "streamlit:componentReady",
+  apiVersion: 1
+}, "*");
+
+// ── Drag state ───────────────────────────────────────────────────────────────
+let dragId = null;
+
+// ── Render board ─────────────────────────────────────────────────────────────
+function render() {
+  if (!_args) return;
+  var items   = _args.items   || [];
+  var colors  = _args.colors  || {};
+  var rooms   = _args.rooms   || ["PDC ROOM","OPERATOR ROOM"];
+  var cabOpts = _args.cab_opts || ["Server Cabinet","IO Cabinet","FOPP Panel","Operator Desk","Misc Cabinet"];
+
+  // Build nested: room → cabinet → [items]
+  var tree = {};
+  rooms.forEach(function(r){ tree[r] = {}; });
+  items.forEach(function(it) {
+    var r = _layout[it.id] ? _layout[it.id].room    : it.room;
+    var c = _layout[it.id] ? _layout[it.id].cabinet : it.cabinet;
+    if (!tree[r]) tree[r] = {};
+    if (!tree[r][c]) tree[r][c] = [];
+    tree[r][c].push(it);
+  });
+
+  var board = document.getElementById("board");
+  board.innerHTML = "";
+
+  rooms.forEach(function(room) {
+    var isOp = room === "OPERATOR ROOM";
+    var roomDiv = document.createElement("div");
+    roomDiv.className = "room " + (isOp ? "room-op" : "room-pdc");
+
+    var lbl = document.createElement("div");
+    lbl.className = "room-label";
+    lbl.textContent = room;
+    roomDiv.appendChild(lbl);
+
+    var cabsRow = document.createElement("div");
+    cabsRow.className = "cabs-row";
+
+    // Show all known cabinet types for this room (non-empty ones)
+    // Plus ensure we show current cabinets even if not in cabOpts
+    var shownCabs = new Set();
+    Object.keys(tree[room] || {}).forEach(function(c){ shownCabs.add(c); });
+    // Always show a few key cabinets per room
+    var defaultCabs = isOp
+      ? ["Operator Desk"]
+      : ["Server Cabinet","IO Cabinet","FOPP Panel"];
+    defaultCabs.forEach(function(c){ shownCabs.add(c); });
+
+    Array.from(shownCabs).forEach(function(cab) {
+      var cabDiv = document.createElement("div");
+      cabDiv.className = "cab";
+      cabDiv.dataset.room = room;
+      cabDiv.dataset.cab  = cab;
+
+      var cl = document.createElement("div");
+      cl.className = "cab-label";
+      cl.textContent = cab;
+      cabDiv.appendChild(cl);
+
+      // Drop indicator line
+      var dropLine = document.createElement("div");
+      dropLine.className = "drop-indicator";
+      cabDiv.appendChild(dropLine);
+
+      var cabItems = (tree[room] && tree[room][cab]) ? tree[room][cab] : [];
+      if (cabItems.length === 0) {
+        var empty = document.createElement("div");
+        empty.className = "empty-cab";
+        empty.textContent = "drop here";
+        cabDiv.appendChild(empty);
+      } else {
+        cabItems.forEach(function(it) {
+          cabDiv.appendChild(makeChip(it, colors));
+        });
+      }
+
+      // Drop events on cabinet
+      cabDiv.addEventListener("dragover", function(e) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        cabDiv.classList.add("drag-over");
+        dropLine.classList.add("active");
+      });
+      cabDiv.addEventListener("dragleave", function(e) {
+        if (!cabDiv.contains(e.relatedTarget)) {
+          cabDiv.classList.remove("drag-over");
+          dropLine.classList.remove("active");
+        }
+      });
+      cabDiv.addEventListener("drop", function(e) {
+        e.preventDefault();
+        cabDiv.classList.remove("drag-over");
+        dropLine.classList.remove("active");
+        var id = e.dataTransfer.getData("text/plain");
+        if (id !== null && id !== "") {
+          _layout[id] = {room: room, cabinet: cab};
+          render();
+          setHeight();
+          sendToStreamlit(JSON.parse(JSON.stringify(_layout)));
+          showStatus("✓ Layout updated");
+        }
+      });
+
+      cabsRow.appendChild(cabDiv);
+    });
+
+    roomDiv.appendChild(cabsRow);
+    board.appendChild(roomDiv);
+  });
+}
+
+function makeChip(it, colors) {
+  var chip = document.createElement("div");
+  chip.className = "chip";
+  chip.draggable = true;
+  chip.dataset.id = it.id;
+
+  var bg = colors[it.cls] || "#404560";
+  chip.style.background = hexWithAlpha(bg, 0.88);
+
+  var icon = document.createElement("span");
+  icon.className = "chip-drag-icon";
+  icon.textContent = "⠿";
+  chip.appendChild(icon);
+
+  var name = document.createElement("span");
+  name.className = "chip-name";
+  var lbl = (it.label || it.cls || "");
+  name.textContent = lbl.length > 22 ? lbl.substring(0,22)+"…" : lbl;
+  name.title = lbl;
+  chip.appendChild(name);
+
+  if (it.qty && it.qty > 1) {
+    var qb = document.createElement("span");
+    qb.className = "chip-qty";
+    qb.textContent = "×" + it.qty;
+    chip.appendChild(qb);
+  }
+
+  chip.addEventListener("dragstart", function(e) {
+    dragId = String(it.id);
+    e.dataTransfer.setData("text/plain", dragId);
+    e.dataTransfer.effectAllowed = "move";
+    setTimeout(function(){ chip.classList.add("dragging"); }, 0);
+  });
+  chip.addEventListener("dragend", function() {
+    chip.classList.remove("dragging");
+    dragId = null;
+  });
+  return chip;
+}
+
+function hexWithAlpha(hex, a) {
+  hex = hex.replace("#","");
+  if (hex.length === 3) hex = hex[0]+hex[0]+hex[1]+hex[1]+hex[2]+hex[2];
+  var r=parseInt(hex.substr(0,2),16);
+  var g=parseInt(hex.substr(2,2),16);
+  var b=parseInt(hex.substr(4,2),16);
+  return "rgba("+r+","+g+","+b+","+a+")";
+}
+
+function showStatus(msg) {
+  var s = document.getElementById("status");
+  s.textContent = msg;
+  setTimeout(function(){ s.textContent = ""; }, 2000);
+}
+
+document.getElementById("reset-btn").addEventListener("click", function() {
+  _layout = {};
+  if (_args && _args.items) {
+    _args.items.forEach(function(it) {
+      _layout[it.id] = {room: it.room, cabinet: it.cabinet};
+    });
+  }
+  render();
+  setHeight();
+  sendToStreamlit(null);   // null = reset
+  showStatus("↺ Reset to auto-layout");
+});
+
+window.addEventListener("resize", setHeight);
+</script>
+</body>
+</html>
+""", encoding='utf-8')
+
+_drag_board = _stc.declare_component('dv_drag_layout_v3', path=str(_COMP_DIR))
+
 st.set_page_config(
     page_title='DeltaV Architecture Generator',
     page_icon='⚡',
@@ -310,6 +676,148 @@ h1, h2, h3 { font-family: 'Syne', sans-serif !important; }
     font-size: 10px;
     color: #2A2E40;
 }
+
+/* ── LAYOUT EDITOR ── */
+.le-board {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 1.5rem;
+    align-items: flex-start;
+}
+.le-room-pdc {
+    flex: 3;
+    background: rgba(255,160,30,0.025);
+    border: 1.5px dashed rgba(255,160,30,0.28);
+    border-radius: 10px;
+    padding: 12px 12px 14px 12px;
+    min-height: 160px;
+}
+.le-room-op {
+    flex: 2;
+    background: rgba(74,222,128,0.018);
+    border: 1.5px dashed rgba(74,222,128,0.25);
+    border-radius: 10px;
+    padding: 12px 12px 14px 12px;
+    min-height: 160px;
+}
+.le-room-label-pdc {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase;
+    color: #FFA01E; margin-bottom: 9px; padding-bottom: 7px;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+.le-room-label-op {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase;
+    color: #4ADE80; margin-bottom: 9px; padding-bottom: 7px;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+.le-cabs-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.le-cab {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 7px;
+    padding: 7px 8px;
+    min-width: 88px;
+    flex: 1;
+}
+.le-cab-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 8px; letter-spacing: 0.12em; text-transform: uppercase;
+    color: #404560; margin-bottom: 5px;
+}
+.le-chip {
+    border-radius: 3px; padding: 2px 6px; margin-bottom: 2px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px; color: #fff;
+    display: flex; justify-content: space-between; align-items: center;
+    white-space: nowrap; overflow: hidden;
+}
+.le-chip-qty { opacity: 0.55; font-size: 8px; margin-left: 4px; flex-shrink: 0; }
+.le-table-hdr {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase;
+    color: #FFA01E; padding: 0 0 4px 0;
+}
+.le-row-desc {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px; color: #C0C4D8;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    display: flex; align-items: center; gap: 6px; padding: 5px 0;
+}
+.le-dot {
+    width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0;
+}
+.le-qty {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px; font-weight: 700; color: #FFA01E;
+    padding: 5px 0; text-align: center;
+}
+.le-divider {
+    border: none; border-top: 1px solid rgba(255,255,255,0.04);
+    margin: 4px 0 8px 0;
+}
+
+/* ── DRAG-AND-DROP SORTABLES OVERRIDE ── */
+/* Target streamlit-sortables rendered output */
+div[data-testid="stCustomComponentV1"] iframe {
+    border-radius: 0 !important;
+    border: none !important;
+}
+/* Inject styles into sortable via parent wrapper */
+.dnd-wrap {
+    background: transparent;
+    margin-bottom: 0.5rem;
+}
+.dnd-room-header {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase;
+    padding: 6px 12px 6px 14px;
+    border-radius: 6px 6px 0 0;
+    margin-bottom: 0;
+    display: flex; align-items: center; gap: 8px;
+}
+.dnd-room-header.pdc  { background: rgba(255,160,30,0.1);  color: #FFA01E; border: 1px solid rgba(255,160,30,0.25);  border-bottom: none; }
+.dnd-room-header.op   { background: rgba(74,222,128,0.08); color: #4ADE80; border: 1px solid rgba(74,222,128,0.2);   border-bottom: none; }
+.dnd-room-wrap {
+    border-radius: 0 8px 8px 8px;
+    padding: 10px 10px 12px 10px;
+    margin-bottom: 1.2rem;
+}
+.dnd-room-wrap.pdc { background: rgba(255,160,30,0.022); border: 1px solid rgba(255,160,30,0.22); }
+.dnd-room-wrap.op  { background: rgba(74,222,128,0.015); border: 1px solid rgba(74,222,128,0.18); }
+.dnd-cols { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
+.dnd-col-wrap { flex: 1; min-width: 120px; }
+.dnd-col-header {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 8px; letter-spacing: 0.15em; text-transform: uppercase;
+    color: #404560; padding: 4px 0 5px 2px;
+    margin-bottom: 0;
+}
+.dnd-hint {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; color: #404560;
+    display: flex; align-items: center; gap: 6px; margin-bottom: 1rem;
+}
+.dnd-hint-pulse {
+    display: inline-block;
+    width: 6px; height: 6px; border-radius: 50%;
+    background: #FFA01E; opacity: 0.7;
+    animation: dnd-pulse 1.8s ease-in-out infinite;
+}
+@keyframes dnd-pulse { 0%,100%{opacity:0.3;} 50%{opacity:1;} }
+.dnd-legend {
+    display: flex; flex-wrap: wrap; gap: 6px;
+    margin-bottom: 1rem;
+}
+.dnd-legend-item {
+    display: flex; align-items: center; gap: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px; color: #5A6080;
+}
+.dnd-legend-dot {
+    width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0;
+}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
@@ -477,6 +985,88 @@ with st.expander('◈  Cabinet grouping preview'):
     st.markdown(html, unsafe_allow_html=True)
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# STEP 2B — DRAG & DROP LAYOUT EDITOR
+# ══════════════════════════════════════════════════════════════════════════════
+st.markdown(
+    '<div class="section-header" style="margin-top:2rem;">'
+    '<span class="section-num">02B</span>'
+    '<span class="section-title">Customize Component Layout</span>'
+    '<div class="section-line"></div></div>',
+    unsafe_allow_html=True
+)
+
+# ── Build flat ordered list from auto-grouped structure ──────────────────────
+_base_struct = group_bom(df)
+_flat: list[dict] = []
+for _room, _cabs in _base_struct.items():
+    for _cab, _items in _cabs.items():
+        for _it in _items:
+            _flat.append({'room': _room, 'cabinet': _cab, 'item': _it})
+
+# ── Auto-clear overrides when BOM changes ────────────────────────────────────
+if st.session_state.get('_flat_sig') != len(_flat):
+    st.session_state['layout_overrides'] = {}
+    st.session_state['_flat_sig'] = len(_flat)
+if 'layout_overrides' not in st.session_state:
+    st.session_state['layout_overrides'] = {}
+
+# ── Prepare payload for the drag-drop component ───────────────────────────────
+_comp_items = []
+for _i, _entry in enumerate(_flat):
+    _it = _entry['item']
+    _comp_items.append({
+        'id':      _i,
+        'label':   _it.get('description', ''),
+        'cls':     _it.get('diagram_class', 'UNKNOWN'),
+        'qty':     int(_it.get('qty', 1)),
+        'room':    _entry['room'],
+        'cabinet': _entry['cabinet'],
+    })
+
+# ── Render the drag-drop component ───────────────────────────────────────────
+_drag_result = _drag_board(
+    items    = _comp_items,
+    colors   = _CLASS_COLORS,
+    rooms    = _ROOM_OPTS,
+    cab_opts = _CAB_OPTS,
+    key      = 'drag_board_main',
+    default  = None,
+    height   = 540,
+)
+
+# ── Apply returned layout to session state ────────────────────────────────────
+if _drag_result is None:
+    # Reset button pressed in component
+    st.session_state['layout_overrides'] = {}
+elif isinstance(_drag_result, dict) and _drag_result:
+    _new_ov = {}
+    for _k, _v in _drag_result.items():
+        try:
+            _new_ov[int(_k)] = {'room': _v['room'], 'cabinet': _v['cabinet']}
+        except (KeyError, ValueError, TypeError):
+            pass
+    if _new_ov:
+        st.session_state['layout_overrides'] = _new_ov
+
+# ── Show moved-count badge ────────────────────────────────────────────────────
+_moved = sum(
+    1 for _i in range(len(_flat))
+    if (st.session_state['layout_overrides'].get(_i, {}).get('room',    _flat[_i]['room'])    != _flat[_i]['room']
+     or st.session_state['layout_overrides'].get(_i, {}).get('cabinet', _flat[_i]['cabinet']) != _flat[_i]['cabinet'])
+)
+if _moved:
+    st.markdown(
+        f'<div style="font-family:\'JetBrains Mono\',monospace;font-size:10px;'
+        f'color:#FFA01E;margin-top:4px;">⬡ &nbsp;{_moved} component(s) reassigned — '
+        f'will be reflected in the generated diagram</div>',
+        unsafe_allow_html=True
+    )
+
+
+
+
+
 # ── STEP 3 ────────────────────────────────────────────────────────────────────
 st.markdown('<div class="section-header" style="margin-top:2rem;"><span class="section-num">03</span><span class="section-title">Generate Architecture Diagram</span><div class="section-line"></div></div>', unsafe_allow_html=True)
 
@@ -487,19 +1077,124 @@ with col_btn:
 
 def pptx_to_preview_image(pptx_bytes: bytes) -> bytes | None:
     """
-    Render first slide of PPTX to PNG bytes using pure Python + Pillow.
-    No LibreOffice or external tools required.
-    Handles: filled rectangles, text boxes, connectors/lines.
+    Render first slide of PPTX to high-quality PNG bytes.
+
+    Strategy (in order of preference):
+      1. LibreOffice → PDF → pdftoppm   (pixel-perfect, uses system fonts & gradients)
+      2. Pure-Python Pillow renderer     (fallback, no external tools needed)
     """
+    # ══════════════════════════════════════════════════════════════════════════
+    # PATH 1 — LibreOffice pipeline  (fast, pixel-perfect)
+    # ══════════════════════════════════════════════════════════════════════════
+    try:
+        import subprocess, tempfile, shutil, os as _os, socket as _socket
+        from pathlib import Path as _Path
+
+        # Check soffice available
+        if not shutil.which('soffice'):
+            raise RuntimeError('soffice not found')
+
+        # Write PPTX to temp file
+        _tmp_dir  = tempfile.mkdtemp()
+        _pptx_path = _os.path.join(_tmp_dir, 'slide.pptx')
+        _pdf_path  = _os.path.join(_tmp_dir, 'slide.pdf')
+
+        with open(_pptx_path, 'wb') as _f:
+            _f.write(pptx_bytes)
+
+        # Build LibreOffice env — handle sandboxed AF_UNIX restriction
+        _lo_env = _os.environ.copy()
+        _lo_env['SAL_USE_VCLPLUGIN'] = 'svp'
+        _lo_env['HOME'] = _tmp_dir      # isolate LO user profile
+
+        # Check if we need the socket shim
+        def _needs_shim() -> bool:
+            try:
+                s = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+                s.close(); return False
+            except OSError:
+                return True
+
+        if _needs_shim():
+            _shim = _Path(tempfile.gettempdir()) / 'lo_socket_shim.so'
+            if not _shim.exists():
+                _src = _Path(tempfile.gettempdir()) / 'lo_socket_shim.c'
+                _src.write_text(r"""
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <sys/socket.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <unistd.h>
+static int (*real_socket)(int,int,int);
+static int (*real_socketpair)(int,int,int,int[2]);
+__attribute__((constructor)) static void init(void){
+    real_socket=dlsym(RTLD_NEXT,"socket");
+    real_socketpair=dlsym(RTLD_NEXT,"socketpair");
+}
+int socket(int d,int t,int p){
+    if(d==AF_UNIX){int fd=real_socket(d,t,p);if(fd>=0)return fd;
+    int sv[2];if(real_socketpair(d,t,p,sv)==0)return sv[0];errno=EPERM;return -1;}
+    return real_socket(d,t,p);}
+""")
+                subprocess.run(['gcc','-shared','-fPIC','-o',str(_shim),str(_src),'-ldl'],
+                               check=True, capture_output=True)
+                _src.unlink()
+            _lo_env['LD_PRELOAD'] = str(_shim)
+
+        # Convert PPTX → PDF
+        _res = subprocess.run(
+            ['soffice', '--headless', '--convert-to', 'pdf',
+             '--outdir', _tmp_dir, _pptx_path],
+            env=_lo_env, capture_output=True, timeout=60
+        )
+        if _res.returncode != 0 or not _os.path.exists(_pdf_path):
+            raise RuntimeError(f'soffice failed: {_res.stderr.decode()[:200]}')
+
+        # Convert PDF page 1 → JPEG at 180 DPI via pdftoppm
+        if not shutil.which('pdftoppm'):
+            raise RuntimeError('pdftoppm not found')
+
+        _img_prefix = _os.path.join(_tmp_dir, 'pg')
+        subprocess.run(
+            ['pdftoppm', '-jpeg', '-r', '180', '-f', '1', '-l', '1',
+             _pdf_path, _img_prefix],
+            check=True, capture_output=True, timeout=30
+        )
+
+        # Find the generated file (pdftoppm names: pg-1.jpg or pg-01.jpg etc.)
+        _imgs = sorted(_Path(_tmp_dir).glob('pg-*.jpg'))
+        if not _imgs:
+            raise RuntimeError('pdftoppm produced no image')
+
+        _img_bytes = _imgs[0].read_bytes()
+        shutil.rmtree(_tmp_dir, ignore_errors=True)
+
+        # Convert JPEG → PNG for consistent output
+        from PIL import Image as _PILImg
+        import io as _io
+        _pil = _PILImg.open(_io.BytesIO(_img_bytes)).convert('RGB')
+        _buf = _io.BytesIO()
+        _pil.save(_buf, format='PNG', optimize=True)
+        return _buf.getvalue()
+
+    except Exception:
+        # LibreOffice not available — fall through to Pillow renderer
+        pass
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # PATH 2 — Improved Pillow renderer  (no external tools)
+    # ══════════════════════════════════════════════════════════════════════════
     try:
         from pptx import Presentation
         from pptx.util import Inches, Pt
         from pptx.dml.color import RGBColor
         from pptx.enum.shapes import MSO_SHAPE_TYPE
         from PIL import Image, ImageDraw, ImageFont
-        import io as _io
+        import io as _io, textwrap as _tw
 
-        SCALE    = 96          # pixels per inch  (96 dpi → good balance of speed vs quality)
+        SCALE    = 150         # ↑ from 96 → 150 dpi — critical for tiny CHARM shapes
         CANVAS_W = int(13.33 * SCALE)
         CANVAS_H = int(7.50  * SCALE)
 
@@ -510,165 +1205,209 @@ def pptx_to_preview_image(pptx_bytes: bytes) -> bytes | None:
         draw = ImageDraw.Draw(img)
 
         def emu_to_px(emu):
-            return int(emu / 914400 * SCALE)
+            return int((emu or 0) / 914400 * SCALE)
 
-        def get_rgb(color_obj):
-            """Safely extract (r,g,b) from a pptx color object."""
-            try:
-                c = color_obj.rgb
-                return (c[0], c[1], c[2])
-            except Exception:
-                return None
+        # ── Font loader with caching ──────────────────────────────────────────
+        _font_cache: dict = {}
+        _FONT_PATHS = [
+            '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+            '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+            '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+            '/usr/share/fonts/truetype/freefont/FreeSans.ttf',
+        ]
+        def _get_font(size_px: int, bold: bool = False) -> ImageFont.ImageFont:
+            key = (size_px, bold)
+            if key in _font_cache:
+                return _font_cache[key]
+            for path in (_FONT_PATHS[1:] if bold else _FONT_PATHS[:1]) + _FONT_PATHS:
+                try:
+                    f = ImageFont.truetype(path, max(6, size_px))
+                    _font_cache[key] = f
+                    return f
+                except Exception:
+                    pass
+            f = ImageFont.load_default()
+            _font_cache[key] = f
+            return f
 
-        def shape_fill(shape):
+        # ── Color extractors ──────────────────────────────────────────────────
+        def _shape_fill(shape):
             try:
                 f = shape.fill
                 if f.type is None:
                     return None
-                from pptx.enum.dml import MSO_THEME_COLOR
                 rgb = f.fore_color.rgb
                 return (rgb[0], rgb[1], rgb[2])
             except Exception:
                 return None
 
-        def shape_line_color(shape):
+        def _shape_line(shape):
+            """Returns (color_rgb, width_px) or (None, 0)"""
             try:
-                ln = shape.line
+                ln  = shape.line
                 rgb = ln.color.rgb
-                return (rgb[0], rgb[1], rgb[2])
+                col = (rgb[0], rgb[1], rgb[2])
+                # width: EMU → pt → px  (1 pt = SCALE/72 px)
+                w_px = max(1, round(ln.width / 12700 * SCALE / 72)) if ln.width else 1
+                return col, w_px
             except Exception:
-                return None
+                return None, 0
 
-        def shape_line_width(shape):
-            try:
-                w = shape.line.width
-                return max(1, int(w / 12700))   # EMU → rough px
-            except Exception:
-                return 1
+        def _contrast_color(fill):
+            if not fill:
+                return (30, 30, 30)
+            brightness = (fill[0]*299 + fill[1]*587 + fill[2]*114) / 1000
+            return (255, 255, 255) if brightness < 140 else (20, 20, 20)
+
+        # ── Draw dashed rectangle border ──────────────────────────────────────
+        def _draw_dashed_rect(drw, x, y, w, h, color, lw, dash=8, gap=5):
+            """Approximate dashed border for room outlines."""
+            x1, y1, x2, y2 = x, y, x+w, y+h
+            step = dash + gap
+            # top & bottom
+            for edge_y in [y1, y2]:
+                pos = x1
+                while pos < x2:
+                    end = min(pos + dash, x2)
+                    drw.line([(pos, edge_y), (end, edge_y)], fill=color, width=lw)
+                    pos += step
+            # left & right
+            for edge_x in [x1, x2]:
+                pos = y1
+                while pos < y2:
+                    end = min(pos + dash, y2)
+                    drw.line([(edge_x, pos), (edge_x, end)], fill=color, width=lw)
+                    pos += step
 
         # ── Draw background ───────────────────────────────────────────────────
         try:
-            bg = slide.background.fill
+            bg     = slide.background.fill
             bg_rgb = bg.fore_color.rgb
             img.paste(Image.new('RGB', (CANVAS_W, CANVAS_H),
                                 (bg_rgb[0], bg_rgb[1], bg_rgb[2])))
         except Exception:
-            pass
+            pass   # keep white
 
         # ── Draw shapes in z-order ────────────────────────────────────────────
         for shape in slide.shapes:
             try:
-                x  = emu_to_px(shape.left   or 0)
-                y  = emu_to_px(shape.top    or 0)
-                w  = emu_to_px(shape.width  or 0)
-                h  = emu_to_px(shape.height or 0)
-
+                x = emu_to_px(shape.left)
+                y = emu_to_px(shape.top)
+                w = emu_to_px(shape.width)
+                h = emu_to_px(shape.height)
                 if w <= 0 or h <= 0:
                     continue
 
-                fill   = shape_fill(shape)
-                lcolor = shape_line_color(shape)
-                lwidth = shape_line_width(shape)
+                fill   = _shape_fill(shape)
+                lcolor, lwidth = _shape_line(shape)
 
                 # ── Connector / line shape ────────────────────────────────────
-                if shape.shape_type == 10:   # MSO_SHAPE_TYPE.LINE / CONNECTOR
+                if shape.shape_type == 10:
                     try:
-                        x1 = emu_to_px(shape.begin_x)
-                        y1 = emu_to_px(shape.begin_y)
-                        x2 = emu_to_px(shape.end_x)
-                        y2 = emu_to_px(shape.end_y)
-                        col = lcolor or (180, 180, 180)
-                        draw.line([(x1, y1), (x2, y2)], fill=col, width=max(1, lwidth))
+                        x1 = emu_to_px(shape.begin_x); y1 = emu_to_px(shape.begin_y)
+                        x2 = emu_to_px(shape.end_x);   y2 = emu_to_px(shape.end_y)
+                        draw.line([(x1,y1),(x2,y2)], fill=lcolor or (160,160,160),
+                                  width=max(1, lwidth))
                     except Exception:
                         pass
                     continue
 
-                # ── Rectangle / auto-shape ────────────────────────────────────
-                box = [x, y, x + w, y + h]
+                box = [x, y, x+w, y+h]
 
+                # Filled rectangle
                 if fill:
                     draw.rectangle(box, fill=fill)
 
+                # Border — detect dashed (thin border on large shape ≈ room outline)
                 if lcolor and lwidth > 0:
-                    for t in range(min(lwidth, 3)):
-                        b2 = [x + t, y + t, x + w - t, y + h - t]
-                        draw.rectangle(b2, outline=lcolor)
+                    # Heuristic: dashed if very thin line on a large shape
+                    use_dash = (lwidth <= 2 and w > SCALE*1.5 and h > SCALE*1.5)
+                    if use_dash:
+                        _draw_dashed_rect(draw, x, y, w, h, lcolor, lwidth)
+                    else:
+                        for t in range(min(lwidth, 4)):
+                            draw.rectangle([x+t, y+t, x+w-t-1, y+h-t-1], outline=lcolor)
 
-                # ── Text inside shape ─────────────────────────────────────────
+                # ── Text rendering ────────────────────────────────────────────
                 if not shape.has_text_frame:
                     continue
-
-                tf = shape.text_frame
+                tf        = shape.text_frame
                 full_text = tf.text.strip()
                 if not full_text:
                     continue
 
-                # Font size: use first run's size, fallback to 8pt
-                font_size_pt = 8
-                try:
-                    for para in tf.paragraphs:
-                        for run in para.runs:
+                # Collect per-paragraph info
+                paras_info = []
+                for para in tf.paragraphs:
+                    p_text = para.text.strip()
+                    if not p_text:
+                        continue
+                    # Font size (pt → px)
+                    fsize_pt = 8
+                    fbold    = False
+                    fcolor   = None
+                    for run in para.runs:
+                        try:
                             if run.font.size:
-                                font_size_pt = run.font.size / 12700
-                                break
-                        else:
-                            continue
+                                fsize_pt = run.font.size / 12700
+                            if run.font.bold:
+                                fbold = True
+                            try:
+                                c = run.font.color.rgb
+                                fcolor = (c[0], c[1], c[2])
+                            except Exception:
+                                pass
+                        except Exception:
+                            pass
                         break
-                except Exception:
-                    pass
+                    fsize_px = max(6, int(fsize_pt * SCALE / 72))
+                    if fcolor is None:
+                        fcolor = _contrast_color(fill)
+                    paras_info.append((p_text, fsize_px, fbold, fcolor))
 
-                font_px = max(7, int(font_size_pt * SCALE / 72))
+                if not paras_info:
+                    continue
 
-                # Text color
-                txt_color = (255, 255, 255)
-                try:
-                    for para in tf.paragraphs:
-                        for run in para.runs:
-                            c = run.font.color.rgb
-                            txt_color = (c[0], c[1], c[2])
+                # Render paragraphs top-to-bottom with 2px gap
+                PAD      = max(2, int(SCALE * 0.03))
+                cursor_y = y + PAD
+
+                for (p_text, fsize_px, fbold, fcolor) in paras_info:
+                    font = _get_font(fsize_px, fbold)
+
+                    # Wrap text to shape width
+                    avail_w   = max(1, w - PAD * 2)
+                    char_w    = max(1, fsize_px * 0.55)
+                    max_chars = max(3, int(avail_w / char_w))
+
+                    lines = _tw.wrap(p_text, width=max_chars) or [p_text[:max_chars]]
+
+                    for line in lines:
+                        try:
+                            bb = draw.textbbox((0, 0), line, font=font)
+                            tw2, th2 = bb[2]-bb[0], bb[3]-bb[1]
+                        except Exception:
+                            tw2, th2 = int(len(line)*char_w), fsize_px
+
+                        # Horizontal: center
+                        lx = x + PAD + max(0, (avail_w - tw2) // 2)
+                        ly = cursor_y
+
+                        # Don't overflow shape bottom
+                        if ly + th2 > y + h - PAD:
                             break
-                        else:
-                            continue
+
+                        # Clip draw to shape bounds via temp crop
+                        if lx < x + w and ly < y + h:
+                            draw.text((lx, ly), line, fill=fcolor, font=font)
+
+                        cursor_y += th2 + max(1, int(SCALE * 0.01))
+
+                    if cursor_y >= y + h - PAD:
                         break
-                except Exception:
-                    # Auto-pick contrast color based on fill
-                    if fill:
-                        brightness = (fill[0]*299 + fill[1]*587 + fill[2]*114) / 1000
-                        txt_color  = (255, 255, 255) if brightness < 140 else (30, 30, 30)
-                    else:
-                        txt_color = (30, 30, 30)
-
-                # Try to load a font; fall back to default
-                try:
-                    font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
-                                             font_px)
-                except Exception:
-                    try:
-                        font = ImageFont.truetype('/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
-                                                 font_px)
-                    except Exception:
-                        font = ImageFont.load_default()
-
-                # Truncate text to fit width
-                max_chars = max(3, int(w / max(font_px * 0.6, 1)))
-                display   = full_text[:max_chars]
-
-                # Center text in shape
-                try:
-                    bbox   = draw.textbbox((0, 0), display, font=font)
-                    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-                except Exception:
-                    tw, th = font_px * len(display) * 0.6, font_px
-
-                tx = x + max(0, (w - tw) // 2)
-                ty = y + max(0, (h - th) // 2)
-
-                # Clip text to shape bounds
-                if tx < x + w and ty < y + h:
-                    draw.text((tx, ty), display, fill=txt_color, font=font)
 
             except Exception:
-                continue   # skip any shape that errors
+                continue
 
         # ── Encode to PNG bytes ───────────────────────────────────────────────
         buf = _io.BytesIO()
@@ -682,12 +1421,21 @@ def pptx_to_preview_image(pptx_bytes: bytes) -> bytes | None:
 if go:
     bar = st.progress(0)
     msg = st.empty()
-    for pct_val, text in [(20,'Grouping components…'), (50,'Calculating layout…'),
+    for pct_val, text in [(20,'Applying layout…'), (50,'Grouping components…'),
                            (75,'Drawing diagram…'), (90,'Rendering preview…')]:
         msg.markdown(f'<div style="font-family:JetBrains Mono,monospace;font-size:11px;color:#5A6080;">{text}</div>', unsafe_allow_html=True)
         bar.progress(pct_val)
 
-    structure = group_bom(df)
+    # ── Build structure — respect user layout overrides ───────────────────────
+    if st.session_state.get('layout_overrides') and _flat:
+        structure = {}
+        for _idx, _entry in enumerate(_flat):
+            _ov   = st.session_state['layout_overrides'].get(_idx, {})
+            _r    = _ov.get('room',    _entry['room'])
+            _c    = _ov.get('cabinet', _entry['cabinet'])
+            structure.setdefault(_r, {}).setdefault(_c, []).append(_entry['item'])
+    else:
+        structure = group_bom(df)
     out = tempfile.mktemp(suffix='.pptx')
     generate_pptx(structure, out, project_title=project_title)
 

@@ -124,7 +124,8 @@
       "baseplate terminator",
       "address plug",
       "din-rail stop",
-      "channel identifier"
+      "channel identifier",
+      "charm i/o baseplate 8-channel"
     ],
     "part_prefixes": [
       "CHARM-DPN-017",
@@ -239,7 +240,8 @@
       "liu",
       "fopps",
       "fiber patch",
-      "fo patch"
+      "fo patch",
+      "rtd temperature measurement card"
     ],
     "part_prefixes": [
       "FOPP-"
@@ -254,7 +256,8 @@
       "media converter",
       "single mode",
       "converter assembly",
-      "fiber converter"
+      "fiber converter",
+      "solenoid driver output module"
     ],
     "part_prefixes": [
       "MC-"

@@ -1,0 +1,19 @@
+No,Zone,Item,Count
+1,Process Control Room,PK-750 Redundant Controller with PSU,1
+2,Process Control Room,CHARM I/O Baseplate 8-Channel,16
+3,Process Control Room,4-20mA Input Signal Card,8
+4,Process Control Room,RTD Temperature Measurement Card,4
+5,Process Control Room,Solenoid Driver Output Module,4
+6,Process Control Room,24VDC Isolated Digital Input Module,8
+7,Process Control Room,Engineering Workstation Dell Precision,1
+8,Process Control Room,Layer 2 Managed Switch 8-port,1
+9,Process Control Room,Battery Backup UPS System,1
+10,Process Control Room,FO Patch Panel 24-port LC,1
+11,Process Control Room,DeltaV Operate v14 License,1
+12,,DeltaV Engineering v14 License,1
+13,,System Rack Cabinet 42U,2
+14,Operator Station,Operator Tower PC Workstation,1
+15,Operator Station,27-inch Display Monitor,2
+16,Operator Station,A4 Laser Printer Network,1
+17,Operator Station,Palo Alto Firewall Appliance,1
+18,Operator Station,Uninterruptible Power Supply 1kVA,1

@@ -1,0 +1,28 @@
+Sr. No.,Room / Area,Item Description,Quantity,Part No.
+1,PDC ROOM,Redundant PK750 Controller,1,CNTR-DPN-003
+2,PDC ROOM,CIOC Carrier (Redundant CIOC),4,CHARM-DPN-016-01
+3,PDC ROOM,Analog Input CHARM 4-20mA HART,64,CHARM-DPN-011-01
+4,PDC ROOM,Analog Output CHARM,16,CHARM-DPN-013-01
+5,PDC ROOM,RTD / Resistance Input CHARM,16,CHARM-DPN-012-01
+6,PDC ROOM,Discrete Input CHARM 24VDC,48,CHARM-DPN-014-01
+7,PDC ROOM,Discrete Output CHARM 24VDC,32,CHARM-DPN-023-01
+8,PDC ROOM,Relay Output CHARM,16,CHARM-DPN-018-01
+9,PDC ROOM,DeltaV Rack Workstation,1,WS-DPN-001
+10,PDC ROOM,DeltaV Smart Switch 19-inch,2,SWT-DPN-001
+11,PDC ROOM,Hirschmann Industrial Switch,1,SWT-DPN-002
+12,PDC ROOM,Media Converter Single Mode,2,MC-DPN-001
+13,PDC ROOM,APC UPS 6kVA,1,UPS-DPN-003
+14,PDC ROOM,19 inch Sliding Pullout Screen,1,SCR-DPN-001
+15,PDC ROOM,Fiber Optic Patch Panel FOPP,2,FOPP-DPN-001
+16,PDC ROOM,Fiber Optic Cable 5m,10,FBR-DPN-001
+17,PDC ROOM,System Cabinet Enclosure,4,CAB-DPN-001
+18,PDC ROOM,DeltaV Live Operations License,1,SW-DPN-005
+19,PDC ROOM,DeltaV Engineering License,1,SW-DPN-002
+20,PDC ROOM,DeltaV Operate ProfessionalPLUS,2,SW-DPN-006
+21,PDC ROOM,DeltaV Batch License,1,SW-DPN-004
+22,PDC ROOM,DeltaV Reporter License,1,SW-DPN-007
+23,OPERATOR ROOM,DeltaV Full-sized Tower Workstation,2,WS-DPN-036-01
+24,OPERATOR ROOM,24-inch LED Widescreen Monitor,4,MON-DPN-037-01
+25,OPERATOR ROOM,Operator Dual Screen Console,1,CON-DPN-001
+26,OPERATOR ROOM,Network Laser Printer,1,PRT-DPN-001
+27,OPERATOR ROOM,NextGen Smart Firewall,1,FW-DPN-001
