@@ -827,7 +827,7 @@ st.markdown(CSS, unsafe_allow_html=True)
 with st.sidebar:
     st.markdown('<div class="sidebar-brand" style="color:#FFA01E">⚡ DeltaV</div>', unsafe_allow_html=True)
     st.markdown('<div style="color:#C0C4D8;font-family:\'Syne\',sans-serif;font-size:13px;font-weight:600;margin-bottom:2px;">Architecture Generator</div>', unsafe_allow_html=True)
-    st.markdown('<div class="sidebar-ver">v2.0 · EMERSON PUNE · FREE</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sidebar-ver">v2.0 ·· FREE</div>', unsafe_allow_html=True)
 
     st.markdown('<div class="sidebar-sec">Project Settings</div>', unsafe_allow_html=True)
     project_title = st.text_input('PROJECT TITLE', value='CO2 Capture Plant')
@@ -845,7 +845,7 @@ with st.sidebar:
 # ── HERO ──────────────────────────────────────────────────────────────────────
 st.markdown("""
 <div class="hero">
-    <div class="hero-eyebrow">⬡ Emerson Automation Solutions · Pune · DCS Engineering</div>
+    <div class="hero-eyebrow">⬡  Automation Solutions · Pune · DCS Engineering</div>
     <h1 class="hero-title">BOM <span class="accent">→</span> Architecture<br>in Seconds</h1>
     <p class="hero-sub">Upload any Bill of Materials. The rule engine classifies every component, groups it into cabinets, and renders a one-slide DeltaV architecture diagram.</p>
 </div>

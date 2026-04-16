@@ -321,9 +321,9 @@ def _draw_io_cabinet(slide, x, y, w, h, items):
         it.get('qty', 1) for it in charm_items
         if 'CHARM' in it.get('diagram_class', '')
     )
-    baseplate_count = max(4, baseplate_count)   # always show at least 4 visual slots
+    baseplate_count = max(1, baseplate_count)
 
-    # R1: One tower = 8 baseplates + 1 CIOC
+    # R1: One tower = exactly 8 baseplates + 1 CIOC (hard rule)
     num_towers = max(1, math.ceil(baseplate_count / CHARMS_PER_TOWER))
     # R3: Cap at what one IO cabinet can hold
     num_strips = min(baseplate_count, CHARMS_PER_IO_CAB)
@@ -335,10 +335,14 @@ def _draw_io_cabinet(slide, x, y, w, h, items):
     TOWER_SEP   = 0.05    # gap between towers
     strip_gap   = 0.016
 
-    # Calculate strip width so all towers fit in cw
-    total_sep_w = TOWER_SEP * (num_towers - 1)
-    strip_w     = (cw - total_sep_w - strip_gap * (num_strips - 1)) / max(num_strips, 1)
-    strip_w     = max(0.08, min(strip_w, 0.28))
+    # Each tower always occupies exactly CHARMS_PER_TOWER (8) slot-widths.
+    # Last tower may have fewer real baseplates — empty slots fill the rest.
+    # Formula: cw = num_towers * [8*(strip_w+gap) - gap] + TOWER_SEP*(num_towers-1)
+    total_slots      = num_towers * CHARMS_PER_TOWER
+    inner_gaps       = strip_gap * (CHARMS_PER_TOWER - 1) * num_towers
+    tower_seps       = TOWER_SEP * (num_towers - 1)
+    strip_w          = (cw - inner_gaps - tower_seps) / max(total_slots, 1)
+    strip_w          = max(0.06, min(strip_w, 0.28))
 
     CIOC_H    = 0.17   # height of per-tower CIOC label bar
     CIOC_GAP  = 0.025
@@ -347,35 +351,65 @@ def _draw_io_cabinet(slide, x, y, w, h, items):
     strips_drawn = 0
 
     for t in range(num_towers):
-        strips_in_tower = min(CHARMS_PER_TOWER, num_strips - strips_drawn)
-        if strips_in_tower <= 0:
+        # How many real baseplates are in this tower (last tower may be < 8)
+        actual_in_tower = min(CHARMS_PER_TOWER, num_strips - strips_drawn)
+        if actual_in_tower <= 0:
             break
 
-        tower_w = strips_in_tower * (strip_w + strip_gap) - strip_gap
+        # Every tower is always CHARMS_PER_TOWER (8) slots wide — hard rule.
+        tower_w = CHARMS_PER_TOWER * (strip_w + strip_gap) - strip_gap
         tower_x = sx
 
         # CIOC label bar for this tower
         _rect(slide, tower_x, charm_y, tower_w, CIOC_H,
               fill=rgb('2E5FA3'), line_color=rgb('1A3A6B'), line_pt=0.4)
-        _text(slide, f'CIOC-{t + 1:02d}',
+        _text(slide, f'CIOC-{t + 1:02d}  [{actual_in_tower}/8]',
               tower_x, charm_y, tower_w, CIOC_H,
               size=5.5, bold=True, color=C_WHITE, align=PP_ALIGN.CENTER)
 
-        # Baseplate strips for this tower
+        # Baseplate strips — always draw all 8 slots per CIOC (hard rule)
         bp_y = charm_y + CIOC_H + CIOC_GAP
         bp_h = charm_h - CIOC_H - CIOC_GAP
 
-        for i in range(strips_in_tower):
+        for i in range(CHARMS_PER_TOWER):
             bx = tower_x + i * (strip_w + strip_gap)
-            _rect(slide, bx, bp_y, strip_w, bp_h,
-                  fill=C_CHARM_BASE, line_color=rgb('5A2D0C'), line_pt=0.4)
-            slot_count = 16
-            slot_h = (bp_h - 0.04) / slot_count
-            for j in range(slot_count):
-                slot_color = C_CHARM_SLOT if j % 2 == 0 else C_CHARM_SLOT2
-                _rect(slide, bx + 0.012, bp_y + 0.02 + j * slot_h,
-                      strip_w - 0.024, slot_h - 0.008,
-                      fill=slot_color, line_color=None)
+            if i < actual_in_tower:
+                # ── Real CHARM baseplate — matches physical unit ──────────────
+                # Outer dark brown frame
+                _rect(slide, bx, bp_y, strip_w, bp_h,
+                      fill=C_CHARM_BASE, line_color=rgb('3A1005'), line_pt=0.5)
+
+                # Two side-by-side slot columns inside the frame
+                FRAME_PAD  = 0.010
+                COL_GAP    = 0.008
+                col_w      = (strip_w - 2 * FRAME_PAD - COL_GAP) / 2
+                slot_rows  = 8
+                top_pad    = 0.018
+                bot_pad    = 0.012
+                slot_h     = (bp_h - top_pad - bot_pad) / slot_rows
+
+                for col in range(2):
+                    col_x = bx + FRAME_PAD + col * (col_w + COL_GAP)
+                    for row in range(slot_rows):
+                        sy = bp_y + top_pad + row * slot_h
+                        # Alternate slightly for depth effect
+                        sc = C_CHARM_SLOT if row % 2 == 0 else C_CHARM_SLOT2
+                        _rect(slide, col_x, sy + 0.003,
+                              col_w, slot_h - 0.006,
+                              fill=sc, line_color=rgb('7A3800'), line_pt=0.2)
+
+                # Centre divider line between the two columns
+                div_x = bx + FRAME_PAD + col_w + COL_GAP / 2 - 0.003
+                _rect(slide, div_x, bp_y + top_pad, 0.006, bp_h - top_pad - bot_pad,
+                      fill=rgb('3A1005'), line_color=None)
+            else:
+                # ── Empty reserved slot (light gray, dashed appearance) ───────
+                _rect(slide, bx, bp_y, strip_w, bp_h,
+                      fill=rgb('F0F0F0'), line_color=rgb('C8C8C8'), line_pt=0.3)
+                mid_y = bp_y + bp_h * 0.48
+                _rect(slide, bx + strip_w * 0.2, mid_y,
+                      strip_w * 0.6, 0.008,
+                      fill=rgb('CCCCCC'), line_color=None)
 
         # Tower separator (thin vertical rule between towers)
         if t < num_towers - 1:
@@ -384,11 +418,13 @@ def _draw_io_cabinet(slide, x, y, w, h, items):
                   fill=rgb('CCCCCC'), line_color=None)
 
         sx += tower_w + TOWER_SEP
-        strips_drawn += strips_in_tower
+        strips_drawn += actual_in_tower
 
     # ── Label below CHARM area ────────────────────────────────────────────────
-    tower_label = f'{num_towers} tower{"s" if num_towers > 1 else ""}'
-    _text(slide, f'CHARM I/O  ·  {tower_label}  ·  {baseplate_count} baseplates',
+    tower_label = f'{num_towers} CIOC{"s" if num_towers > 1 else ""}'
+    allocated   = num_towers * CHARMS_PER_TOWER
+    _text(slide,
+          f'CHARM I/O  ·  {tower_label}  ·  {baseplate_count}/{allocated} baseplates  ·  8 per CIOC',
           cx, charm_y + charm_h + 0.01, cw, 0.16,
           size=6.0, italic=True, color=C_TEXT_MID, align=PP_ALIGN.CENTER)
 

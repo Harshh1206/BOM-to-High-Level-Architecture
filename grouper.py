@@ -179,9 +179,18 @@ def _split_io_cabinets(io_items: list) -> dict:
                 placed += item_qty
                 ci     += 1
             else:
-                # Split item across cabinet boundary
-                part1          = dict(item); part1['qty'] = remaining
-                part2          = dict(item); part2['qty'] = item_qty - remaining
+                # Split only at a CIOC-group boundary (multiple of CHARMS_PER_TOWER = 8)
+                # so no CIOC group is ever split across two cabinets.
+                groups_that_fit = remaining // CHARMS_PER_TOWER
+                split_at        = groups_that_fit * CHARMS_PER_TOWER
+
+                if split_at == 0:
+                    # Not even one full group of 8 fits — close cabinet and carry over
+                    placed = budget
+                    continue
+
+                part1          = dict(item); part1['qty'] = split_at
+                part2          = dict(item); part2['qty'] = item_qty - split_at
                 cab_items.append(part1)
                 charm_pool[ci] = part2
                 placed         = budget   # cabinet is full
